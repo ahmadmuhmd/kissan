@@ -3,7 +3,7 @@ Project Kissan is an n8n automation that automatically sends weather information
 
  ## 📂 Repository Contents
 * `kissan_workflow.json` - Complete automation workflow export.
-* `system_prompts.txt` - System prompts and instructions used in the LLM nodes.
+* `system_prompts.pdf` - System prompts and instructions used in the LLM nodes.
 
 ## 🚀 How to Import
 1. Download `kissan_workflow.json`.

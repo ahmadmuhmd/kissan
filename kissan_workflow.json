@@ -17,24 +17,24 @@
         -640,
         0
       ],
-      "id": "40d6e8fc-ee04-4739-b45e-e5911d4712f6",
+      "id": "YOUR_SCHEDULE_TRIGGER_NODE_ID",
       "name": "Schedule Trigger"
     },
     {
       "parameters": {
         "documentId": {
           "__rl": true,
-          "value": "1RMhqiCtaiU0KlZipf-9XDv9xaGliUE7VeyfOhOtPf6Q",
+          "value": "YOUR_GOOGLE_SHEETS_SPREADSHEET_ID",
           "mode": "list",
-          "cachedResultName": "Stub",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1RMhqiCtaiU0KlZipf-9XDv9xaGliUE7VeyfOhOtPf6Q/edit?usp=drivesdk"
+          "cachedResultName": "YOUR_SHEET_NAME",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEETS_SPREADSHEET_ID/edit?usp=drivesdk"
         },
         "sheetName": {
           "__rl": true,
-          "value": "gid=0",
+          "value": "gid=YOUR_GRID_ID",
           "mode": "list",
-          "cachedResultName": "Sheet1",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1RMhqiCtaiU0KlZipf-9XDv9xaGliUE7VeyfOhOtPf6Q/edit#gid=0"
+          "cachedResultName": "YOUR_WORKSHEET_NAME",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEETS_SPREADSHEET_ID/edit#gid=YOUR_GRID_ID"
         },
         "options": {}
       },
@@ -44,18 +44,18 @@
         192,
         16
       ],
-      "id": "e5439867-a77c-4ed3-a31b-1fc71e7ceeb0",
+      "id": "YOUR_GOOGLE_SHEETS_NODE_ID",
       "name": "Get row(s) in sheet",
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "JT7qEeRJUNks0CaS",
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
           "name": "Google Sheets account"
         }
       }
     },
     {
       "parameters": {
-        "url": "https://trigger.macrodroid.com/27d31866-b165-453a-8f7f-890fc6433f75/n8n_sms",
+        "url": "https://trigger.macrodroid.com/YOUR_MACRODROID_DEVICE_ID/n8n_sms",
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
@@ -77,7 +77,7 @@
         368,
         176
       ],
-      "id": "55e13ac4-be1b-4477-8fa4-ee6949b52952",
+      "id": "YOUR_HTTP_REQUEST_NODE_ID",
       "name": "HTTP Request"
     },
     {
@@ -91,11 +91,11 @@
         -480,
         0
       ],
-      "id": "1abf79ec-0721-45fe-b113-0549483b5cfb",
+      "id": "YOUR_OPENWEATHERMAP_NODE_ID",
       "name": "OpenWeatherMap",
       "credentials": {
         "openWeatherMapApi": {
-          "id": "vSsl4DdCXRi3lMrx",
+          "id": "YOUR_OPENWEATHERMAP_CREDENTIAL_ID",
           "name": "OpenWeatherMap account"
         }
       }
@@ -110,7 +110,7 @@
         0,
         0
       ],
-      "id": "4d1d93fc-bd32-4908-85e6-9bb30e869765",
+      "id": "YOUR_LOOP_NODE_ID",
       "name": "Loop Over Items"
     },
     {
@@ -123,9 +123,9 @@
         96,
         304
       ],
-      "id": "293e65dd-c250-4edc-86a7-34963dce6b94",
+      "id": "YOUR_WAIT_NODE_ID",
       "name": "Wait",
-      "webhookId": "d7b1f3b6-18d6-4a93-bcc2-8aa00e2c19e2"
+      "webhookId": "YOUR_WAIT_NODE_WEBHOOK_ID"
     },
     {
       "parameters": {
@@ -138,11 +138,11 @@
         -208,
         240
       ],
-      "id": "581cc1c5-22bd-42f3-aa6e-b23b4bd71598",
+      "id": "YOUR_GROQ_NODE_ID",
       "name": "Groq Chat Model",
       "credentials": {
         "groqApi": {
-          "id": "qYGHz4fk3aaTEgNs",
+          "id": "YOUR_GROQ_CREDENTIAL_ID",
           "name": "Groq account"
         }
       }
@@ -162,7 +162,7 @@
         -320,
         0
       ],
-      "id": "69699be7-ce24-4590-9185-f9ac505d3be6",
+      "id": "YOUR_LLM_CHAIN_NODE_ID",
       "name": "Basic LLM Chain"
     }
   ],
@@ -264,12 +264,12 @@
     "binaryMode": "separate",
     "availableInMCP": false
   },
-  "versionId": "7c3a8256-49a5-4611-9ef0-3462272fb57d",
+  "versionId": "YOUR_WORKFLOW_VERSION_ID",
   "meta": {
     "templateCredsSetupCompleted": true,
-    "instanceId": "212c060c2711a783aa48da53b6feb43ac5aa29cb1d94f0153e2ccf414ebf2b1f"
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
   },
   "nodeGroups": [],
-  "id": "27xgjvzNgN8yO6uA",
+  "id": "YOUR_WORKFLOW_ID",
   "tags": []
 }

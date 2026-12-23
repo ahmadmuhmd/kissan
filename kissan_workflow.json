@@ -1,104 +1,273 @@
 {
-  "name": "Kissan",
+  "name": "Kissan - Daily Weather SMS",
   "nodes": [
     {
       "parameters": {
         "rule": {
           "interval": [
             {
-              "triggerAtHour": 8
+              "triggerAtHour": 6
             }
           ]
         }
       },
       "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.3,
+      "typeVersion": 1.2,
       "position": [
-        -640,
+        -1320,
         0
       ],
-      "id": "YOUR_SCHEDULE_TRIGGER_NODE_ID",
-      "name": "Schedule Trigger"
+      "id": "every-morning",
+      "name": "Every Morning"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1320,
+        200
+      ],
+      "id": "test-run",
+      "name": "Test Run"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ====== EDIT THIS NODE ONLY ======\nreturn [{ json: {\n\n  sheetId: 'PASTE_YOUR_GOOGLE_SHEET_ID',          // the long code in the sheet URL\n  macrodroidDeviceId: 'PASTE_YOUR_DEVICE_ID',     // from the MacroDroid Webhook trigger\n  macrodroidBaseUrl: 'https://trigger.macrodroid.com',\n  secretKey: 'CHANGE_ME_TO_A_LONG_RANDOM_WORD',   // same word in the MacroDroid macro\n\n  adminPhone: '923001234567',     // gets the daily report\n  dryRun: true,                   // true = no SMS is sent. Set false when ready.\n  defaultCity: 'Mardan',\n  countryCode: 'PK',\n  timezone: 'Asia/Karachi',\n  geminiModel: 'gemini-3.5-flash-lite',\n  geocodingUrl: 'https://geocoding-api.open-meteo.com/v1/search',\n  forecastUrl: 'https://api.open-meteo.com/v1/forecast',\n  geminiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/models',\n  maxFarmersPerDay: 100,\n  maxSmsParts: 3,                 // caps message length (and cost)\n  androidSmsPartsPer30Min: 30,    // Android's usual limit\n  minDelaySeconds: 20,\n  randomExtraSeconds: 15,\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1100,
+        0
+      ],
+      "id": "config",
+      "name": "Config"
     },
     {
       "parameters": {
         "documentId": {
           "__rl": true,
-          "value": "YOUR_GOOGLE_SHEETS_SPREADSHEET_ID",
-          "mode": "list",
-          "cachedResultName": "YOUR_SHEET_NAME",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEETS_SPREADSHEET_ID/edit?usp=drivesdk"
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
         },
         "sheetName": {
           "__rl": true,
-          "value": "gid=YOUR_GRID_ID",
-          "mode": "list",
-          "cachedResultName": "YOUR_WORKSHEET_NAME",
-          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEETS_SPREADSHEET_ID/edit#gid=YOUR_GRID_ID"
+          "mode": "name",
+          "value": "Contacts"
         },
         "options": {}
       },
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        192,
-        16
+        -880,
+        0
       ],
-      "id": "YOUR_GOOGLE_SHEETS_NODE_ID",
-      "name": "Get row(s) in sheet",
+      "id": "read-contacts",
+      "name": "Read Contacts",
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "id": "REPLACE_ME",
           "name": "Google Sheets account"
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
-        "url": "https://trigger.macrodroid.com/YOUR_MACRODROID_DEVICE_ID/n8n_sms",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Log"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -660,
+        0
+      ],
+      "id": "read-log",
+      "name": "Read Log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "function normalizePhone(raw) {\n  let p = String(raw ?? '').replace(/[^0-9]/g, '');\n  if (p.startsWith('00')) p = p.slice(2);\n  if (p.startsWith('03') && p.length === 11) p = '92' + p.slice(1);\n  if (p.startsWith('3') && p.length === 10) p = '92' + p;\n  return /^[1-9][0-9]{9,14}$/.test(p) ? p : null;\n}\n\nconst cfg = $('Config').first().json;\nconst today = new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timezone }).format(new Date());\nconst done = new Set($('Read Log').all()\n  .filter(i => i.json.Date === today && i.json.Status === 'QUEUED')\n  .map(i => normalizePhone(i.json.Phone)));\nconst seen = new Set();\nconst farmers = [];\nfor (const { json: r } of $('Read Contacts').all()) {\n  const phone = normalizePhone(r.Phone);\n  const active = !['no', 'false', '0', 'stop'].includes(String(r.Active ?? '').trim().toLowerCase());\n  if (!phone || !active || seen.has(phone) || done.has(phone)) continue;\n  seen.add(phone);\n  let language = String(r.Language ?? '').trim().toLowerCase() || 'ur';\n  if (!['ur', 'roman-ur', 'en', 'ps', 'pa', 'sd'].includes(language)) language = 'ur';\n  const num = v => (String(v ?? '').trim() !== '' && !isNaN(Number(v))) ? Number(v) : null;\n  farmers.push({\n    name: String(r.Name ?? '').trim(), phone,\n    city: String(r.City ?? '').trim() || cfg.defaultCity,\n    crop: String(r.Crop ?? '').trim(), language,\n    lat: num(r.Latitude), lon: num(r.Longitude),\n  });\n}\n// One weather lookup and one AI call per group, not per farmer\nconst groups = new Map();\nfor (const f of farmers.slice(0, cfg.maxFarmersPerDay)) {\n  const key = [f.city.toLowerCase(), f.lat, f.lon, f.language, f.crop.toLowerCase()].join('|');\n  if (!groups.has(key)) groups.set(key, { city: f.city, lat: f.lat, lon: f.lon, language: f.language, crop: f.crop, farmers: [] });\n  groups.get(key).farmers.push(f);\n}\nreturn [...groups.values()].map(g => ({ json: g }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        0
+      ],
+      "id": "group-farmers",
+      "name": "Group Farmers"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Config').first().json.geocodingUrl }}",
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
             {
-              "name": "phone",
-              "value": "=+{{ $json['Phone Number'] }}"
+              "name": "name",
+              "value": "={{ $json.city }}"
             },
             {
-              "name": "msg",
-              "value": "={{ $json.response }}"
+              "name": "count",
+              "value": "1"
+            },
+            {
+              "name": "countryCode",
+              "value": "={{ $('Config').first().json.countryCode }}"
             }
           ]
         },
-        "options": {}
+        "options": {
+          "timeout": 20000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.4,
+      "typeVersion": 4.2,
       "position": [
-        368,
-        176
+        -220,
+        0
       ],
-      "id": "YOUR_HTTP_REQUEST_NODE_ID",
-      "name": "HTTP Request"
+      "id": "find-city",
+      "name": "Find City",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "cityName": "mardan",
-        "language": "en"
+        "url": "={{ $('Config').first().json.forecastUrl }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "latitude",
+              "value": "={{ $('Group Farmers').item.json.lat ?? $json.results?.[0]?.latitude }}"
+            },
+            {
+              "name": "longitude",
+              "value": "={{ $('Group Farmers').item.json.lon ?? $json.results?.[0]?.longitude }}"
+            },
+            {
+              "name": "daily",
+              "value": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max"
+            },
+            {
+              "name": "timezone",
+              "value": "={{ $('Config').first().json.timezone }}"
+            },
+            {
+              "name": "forecast_days",
+              "value": "3"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
       },
-      "type": "n8n-nodes-base.openWeatherMap",
-      "typeVersion": 1,
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
-        -480,
+        0,
         0
       ],
-      "id": "YOUR_OPENWEATHERMAP_NODE_ID",
-      "name": "OpenWeatherMap",
-      "credentials": {
-        "openWeatherMapApi": {
-          "id": "YOUR_OPENWEATHERMAP_CREDENTIAL_ID",
-          "name": "OpenWeatherMap account"
+      "id": "get-forecast",
+      "name": "Get Forecast",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst groups = $('Group Farmers').all();\nconst places = $('Find City').all();\n\nconst LANG = {\n  'ur': 'Urdu in Urdu script', 'roman-ur': 'Roman Urdu (Urdu written with English letters only)',\n  'en': 'very simple English', 'ps': 'Pashto in Pashto script',\n  'pa': 'Punjabi in Shahmukhi script', 'sd': 'Sindhi in Sindhi script',\n};\nconst isLatin = l => l === 'en' || l === 'roman-ur';\nconst maxChars = l => cfg.maxSmsParts === 1 ? (isLatin(l) ? 160 : 70) : cfg.maxSmsParts * (isLatin(l) ? 153 : 67);\n\nconst SYSTEM = `You write daily weather SMS messages for small farmers in Pakistan.\nRules:\n- Use only the facts given. Never invent numbers, dates, pests, products or doses.\n- Address the farmer politely in the second person.\n- Use short, complete sentences that are easy to read aloud.\n- Give today's high and low, rain chance, and the most important farm advice from the advice list. Severe warnings come first.\n- Write \"degree\" as a word in the message language, never the symbol.\n- No greetings longer than two words, no emojis, no markdown, no hashtags.\n- Stay within the character limit. Output only the message.`;\n\nreturn $input.all().map((item, i) => {\n  const g = groups[i].json;\n  const d = item.json.daily;\n  if (!d || !d.temperature_2m_max) return { json: { ...g, ok: false, prompt: '', system: SYSTEM } };\n  const w = {\n    max: Math.round(d.temperature_2m_max[0]), min: Math.round(d.temperature_2m_min[0]),\n    rainChance: d.precipitation_probability_max?.[0] ?? 0, rainMm: d.precipitation_sum?.[0] ?? 0,\n    wind: Math.round(d.wind_speed_10m_max?.[0] ?? 0),\n    rainSoonMm: (d.precipitation_sum?.[1] ?? 0) + (d.precipitation_sum?.[2] ?? 0),\n  };\n  const flags = [];\n  if (w.rainMm >= 25) flags.push('SEVERE_RAIN');\n  else if (w.rainChance >= 60 || w.rainMm >= 5) flags.push('RAIN');\n  if (w.max >= 40) flags.push('HEAT');\n  if (w.min <= 4) flags.push('FROST');\n  if (w.wind >= 20) flags.push('WIND');\n  if (!flags.includes('RAIN') && !flags.includes('SEVERE_RAIN') && w.rainSoonMm >= 10) flags.push('RAIN_SOON');\n  const ADVICE = {\n    SEVERE_RAIN: 'WARNING: heavy rain. Clear drainage, do not irrigate or spray, protect harvested crop.',\n    RAIN: 'Rain likely. Delay irrigation and spraying.',\n    HEAT: 'WARNING: very hot. Irrigate early morning or evening, give animals shade and water.',\n    FROST: 'WARNING: frost risk. Light irrigation in the evening helps protect crops.',\n    WIND: 'Windy. Avoid spraying.',\n    RAIN_SOON: 'Rain expected in the next two days. Plan harvest and irrigation around it.',\n  };\n  const advice = flags.length ? flags.map(f => ADVICE[f]) : ['Normal weather. Good day for routine field work.'];\n  const place = places[i].json.results?.[0]?.name || g.city;\n  const prompt = [\n    `Language: ${LANG[g.language]}`,\n    `Character limit: ${maxChars(g.language)}`,\n    `Place: ${place}`, g.crop ? `Farmer's crop: ${g.crop}` : '',\n    `High: ${w.max} C, Low: ${w.min} C`,\n    `Rain chance: ${w.rainChance} percent, rain amount: ${w.rainMm} mm`,\n    `Strongest wind: ${w.wind} km/h`,\n    `Advice list: ${advice.join(' ')}`,\n  ].filter(Boolean).join('\\n');\n  return { json: { ...g, ok: true, w, flags, place, maxChars: maxChars(g.language), system: SYSTEM, prompt } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "build-prompt",
+      "name": "Build Prompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.geminiBaseUrl }}/{{ $('Config').first().json.geminiModel }}:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ systemInstruction: { parts: [{ text: $json.system }] }, contents: [{ role: 'user', parts: [{ text: $json.prompt || 'skip' }] }], generationConfig: { maxOutputTokens: 2048 } }) }}",
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 6000
+            }
+          }
         }
-      }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "gemini",
+      "name": "Gemini",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Gemini API key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst groups = $('Build Prompt').all();\n\n// Used when the AI is unavailable, so farmers still get a message\nfunction fallback(g) {\n  const { max, min, rainChance, wind } = g.w;\n  const has = f => g.flags.includes(f);\n  const lang = ['en', 'roman-ur'].includes(g.language) ? g.language : 'ur';\n  const T = {\n    'en': { base: `Today high ${max}, low ${min} degrees. Rain chance ${rainChance}%. Wind ${wind} km/h.`,\n      SEVERE_RAIN: 'Heavy rain: clear drains, do not spray.', RAIN: 'Do not irrigate or spray today.', HEAT: 'Very hot: water early or late.',\n      FROST: 'Frost risk: light evening watering.', WIND: 'Windy: do not spray.', RAIN_SOON: 'Rain in 2 days, plan ahead.', OK: 'Good day for field work.' },\n    'roman-ur': { base: `Aaj ziyada ${max}, kam ${min} degree. Barish ka imkan ${rainChance}%. Hawa ${wind} km/h.`,\n      SEVERE_RAIN: 'Tez barish: nikasi saaf rakhein, spray na karein.', RAIN: 'Aaj pani aur spray na dein.', HEAT: 'Sakht garmi: subah ya shaam pani dein.',\n      FROST: 'Kohre ka khatra: shaam ko halka pani dein.', WIND: 'Tez hawa: spray na karein.', RAIN_SOON: '2 din mein barish mutawaqqa hai.', OK: 'Kheti ke kaam ke liye acha din hai.' },\n    'ur': { base: `آج زیادہ ${max}، کم ${min} ڈگری۔ بارش کا امکان ${rainChance} فیصد۔`,\n      SEVERE_RAIN: 'تیز بارش: نکاسی صاف رکھیں، سپرے نہ کریں۔', RAIN: 'آج پانی اور سپرے نہ دیں۔', HEAT: 'سخت گرمی: صبح یا شام پانی دیں۔',\n      FROST: 'کہرے کا خطرہ: شام کو ہلکا پانی دیں۔', WIND: 'تیز ہوا: سپرے نہ کریں۔', RAIN_SOON: 'دو دن میں بارش متوقع ہے۔', OK: 'کھیت کے کام کے لیے اچھا دن ہے۔' },\n  }[lang];\n  const advice = g.flags.length ? g.flags.map(f => T[f]) : [T.OK];\n  return [T.base, ...advice].join(' ');\n}\n\nfunction trim(text, limit) {\n  if (text.length <= limit) return text;\n  const cut = text.slice(0, limit);\n  const end = Math.max(cut.lastIndexOf('۔'), cut.lastIndexOf('. '), cut.lastIndexOf('!'));\n  return (end > limit * 0.5 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' '))).trim();\n}\n\nfunction smsParts(t) {\n  const gsm = /^[\\x20-\\x5A\\x5F\\x61-\\x7A\\n\\r]*$/.test(t);\n  const [single, multi] = gsm ? [160, 153] : [70, 67];\n  return t.length <= single ? 1 : Math.ceil(t.length / multi);\n}\n\nconst out = [];\n$input.all().forEach((item, i) => {\n  const g = groups[i].json;\n  let message = '', source = 'NONE';\n  if (g.ok) {\n    const ai = (item.json.candidates?.[0]?.content?.parts ?? [])\n      .filter(p => !p.thought).map(p => p.text ?? '').join(' ')\n      .replace(/[*#_`]/g, '').replace(/\\s+/g, ' ').trim();\n    source = ai ? 'AI' : 'TEMPLATE';\n    message = trim(ai || fallback(g), g.maxChars);\n  }\n  for (const f of g.farmers) {\n    const parts = message ? smsParts(message) : 0;\n    const pace = Math.max(cfg.minDelaySeconds, Math.ceil(parts * 1800 / cfg.androidSmsPartsPer30Min) + 1);\n    const waitSeconds = cfg.dryRun || !message ? 1 : pace + Math.floor(Math.random() * (cfg.randomExtraSeconds + 1));\n    out.push({ json: { name: f.name, phone: f.phone, city: f.city, language: f.language,\n      message, source, parts, waitSeconds, send: !cfg.dryRun && !!message } });\n  }\n});\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "build-messages",
+      "name": "Build Messages"
     },
     {
       "parameters": {
@@ -107,150 +276,426 @@
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
-        0,
+        880,
         0
       ],
-      "id": "YOUR_LOOP_NODE_ID",
-      "name": "Loop Over Items"
+      "id": "one-at-a-time",
+      "name": "One at a Time"
     },
     {
       "parameters": {
-        "amount": 10
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "send",
+              "leftValue": "={{ $json.send }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        100
+      ],
+      "id": "send-for-real",
+      "name": "Send For Real?"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Config').first().json.macrodroidBaseUrl }}/{{ $('Config').first().json.macrodroidDeviceId }}/n8n_sms",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "phone",
+              "value": "=+{{ $json.phone }}"
+            },
+            {
+              "name": "msg",
+              "value": "={{ $json.message }}"
+            },
+            {
+              "name": "key",
+              "value": "={{ $('Config').first().json.secretKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "send-sms-via-phone",
+      "name": "Send SMS via Phone",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst f = $('One at a Time').first().json;\nconst res = $input.first().json;\nconst now = new Date();\nlet status;\nif (!f.message) status = 'NO_WEATHER';\nelse if (cfg.dryRun) status = 'DRY_RUN';\nelse status = res.error ? 'FAILED' : 'QUEUED';\nreturn [{ json: {\n  Date: new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timezone }).format(now),\n  Time: new Intl.DateTimeFormat('en-GB', { timeZone: cfg.timezone, timeStyle: 'short' }).format(now),\n  Name: f.name, Phone: f.phone, City: f.city, Language: f.language,\n  Status: status, Source: f.source, Parts: f.parts, Message: f.message,\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        100
+      ],
+      "id": "log-row",
+      "name": "Log Row"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Log"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1760,
+        100
+      ],
+      "id": "save-to-log",
+      "name": "Save to Log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('One at a Time').first().json.waitSeconds }}",
+        "unit": "seconds"
       },
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        96,
-        304
+        1980,
+        100
       ],
-      "id": "YOUR_WAIT_NODE_ID",
-      "name": "Wait",
-      "webhookId": "YOUR_WAIT_NODE_WEBHOOK_ID"
+      "id": "anti-spam-pause",
+      "name": "Anti Spam Pause",
+      "webhookId": "kissan-pause"
     },
     {
       "parameters": {
-        "model": "openai/gpt-oss-120b",
-        "options": {}
+        "jsCode": "const all = [];\nfor (let run = 0; ; run++) {\n  let items;\n  try { items = $('Log Row').all(0, run); } catch (e) { break; }\n  if (!items || !items.length) break;\n  all.push(...items.map(i => i.json));\n}\nconst count = s => all.filter(r => r.Status === s).length;\nconst report = `Kissan report: ${all.length} farmers. Queued ${count('QUEUED')}, failed ${count('FAILED')}, ` +\n  `no weather ${count('NO_WEATHER')}, dry run ${count('DRY_RUN')}. Backup text used ${all.filter(r => r.Source === 'TEMPLATE').length}.`;\nreturn $('Config').first().json.dryRun ? [] : [{ json: { report } }];\n"
       },
-      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -200
+      ],
+      "id": "daily-report",
+      "name": "Daily Report"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Config').first().json.macrodroidBaseUrl }}/{{ $('Config').first().json.macrodroidDeviceId }}/n8n_sms",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "phone",
+              "value": "=+{{ $('Config').first().json.adminPhone }}"
+            },
+            {
+              "name": "msg",
+              "value": "={{ $json.report }}"
+            },
+            {
+              "name": "key",
+              "value": "={{ $('Config').first().json.secretKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        -200
+      ],
+      "id": "text-report-to-admin",
+      "name": "Text Report to Admin",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## Kissan setup\n1. Edit **Config** only\n2. Pick your Google Sheets credential on the 3 Sheets nodes\n3. Create a **Header Auth** credential on **Gemini**: name `x-goog-api-key`, value = your key\n4. Run **Test Run** with `dryRun: true`, check the Log tab\n\nFull guide: docs/SETUP.md",
+        "width": 420,
+        "height": 260
+      },
+      "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -208,
-        240
+        -1340,
+        -320
       ],
-      "id": "YOUR_GROQ_NODE_ID",
-      "name": "Groq Chat Model",
-      "credentials": {
-        "groqApi": {
-          "id": "YOUR_GROQ_CREDENTIAL_ID",
-          "name": "Groq account"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "promptType": "define",
-        "text": "=Minimum temperature for today: {{ $json.main.temp_min }} Maximum temperature for today: {{ $json.main.temp_max }} Cloud Status:{{ $json.clouds.all }} Wind Speed: {{ $json.wind.speed }} humidity level: {{ $json.main.humidity }} Weather sky: {{ $json.weather[0].description }} Pressure: {{ $json.main.pressure }} Sunrize time (unix time stamp): {{ $json.sys.sunrise }}:translate into Pakistan Standard Time (UTC+5) Sunset time (Unix time stamp): {{ $json.sys.sunset }} translate into Pakistan Standard Time (UTC+5) Use all of this data to create a very easy, understandable and readable text message in URDU language. Create full sentences. Keep it precise and not too long. The output must also be in Urdu language and script. Use second person. Do NOT use words like \"°C\" in the response, instead write \"degree\" in urdu only. Plus, briefly explain how these parameters will be helpful or effective for local farmers. ",
-        "messages": {
-          "messageValues": []
-        },
-        "batching": {}
-      },
-      "type": "@n8n/n8n-nodes-langchain.chainLlm",
-      "typeVersion": 1.9,
-      "position": [
-        -320,
-        0
-      ],
-      "id": "YOUR_LLM_CHAIN_NODE_ID",
-      "name": "Basic LLM Chain"
+      "id": "note-setup",
+      "name": "Note Setup"
     }
   ],
-  "pinData": {},
   "connections": {
-    "Schedule Trigger": {
+    "Every Morning": {
       "main": [
         [
           {
-            "node": "OpenWeatherMap",
+            "node": "Config",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Get row(s) in sheet": {
+    "Test Run": {
       "main": [
         [
           {
-            "node": "HTTP Request",
+            "node": "Config",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "OpenWeatherMap": {
+    "Config": {
       "main": [
         [
           {
-            "node": "Basic LLM Chain",
+            "node": "Read Contacts",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "HTTP Request": {
+    "Read Contacts": {
       "main": [
         [
           {
-            "node": "Wait",
+            "node": "Read Log",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Loop Over Items": {
+    "Read Log": {
       "main": [
-        [],
         [
           {
-            "node": "Get row(s) in sheet",
+            "node": "Group Farmers",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Wait": {
+    "Group Farmers": {
       "main": [
         [
           {
-            "node": "Loop Over Items",
+            "node": "Find City",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Groq Chat Model": {
-      "ai_languageModel": [
+    "Find City": {
+      "main": [
         [
           {
-            "node": "Basic LLM Chain",
-            "type": "ai_languageModel",
+            "node": "Get Forecast",
+            "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Basic LLM Chain": {
+    "Get Forecast": {
       "main": [
         [
           {
-            "node": "Loop Over Items",
+            "node": "Build Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini": {
+      "main": [
+        [
+          {
+            "node": "Build Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Messages": {
+      "main": [
+        [
+          {
+            "node": "One at a Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One at a Time": {
+      "main": [
+        [
+          {
+            "node": "Daily Report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send For Real?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send For Real?": {
+      "main": [
+        [
+          {
+            "node": "Send SMS via Phone",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send SMS via Phone": {
+      "main": [
+        [
+          {
+            "node": "Log Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Row": {
+      "main": [
+        [
+          {
+            "node": "Save to Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Log": {
+      "main": [
+        [
+          {
+            "node": "Anti Spam Pause",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anti Spam Pause": {
+      "main": [
+        [
+          {
+            "node": "One at a Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Report": {
+      "main": [
+        [
+          {
+            "node": "Text Report to Admin",
             "type": "main",
             "index": 0
           }
@@ -258,18 +703,10 @@
       ]
     }
   },
-  "active": true,
+  "active": false,
   "settings": {
     "executionOrder": "v1",
-    "binaryMode": "separate",
-    "availableInMCP": false
+    "timezone": "Asia/Karachi"
   },
-  "versionId": "YOUR_WORKFLOW_VERSION_ID",
-  "meta": {
-    "templateCredsSetupCompleted": true,
-    "instanceId": "YOUR_N8N_INSTANCE_ID"
-  },
-  "nodeGroups": [],
-  "id": "YOUR_WORKFLOW_ID",
-  "tags": []
+  "pinData": {}
 }

@@ -1,0 +1,96 @@
+{
+  "name": "Kissan - Failure Alert",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        -440,
+        0
+      ],
+      "id": "on-failure",
+      "name": "On Failure"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ====== EDIT THIS NODE ONLY ======\nreturn [{ json: {\n  macrodroidDeviceId: 'PASTE_YOUR_DEVICE_ID',\n  macrodroidBaseUrl: 'https://trigger.macrodroid.com',\n  secretKey: 'CHANGE_ME_TO_A_LONG_RANDOM_WORD',\n  adminPhone: '923001234567',\n  alert: `Kissan failed at \"${$input.first().json.execution?.lastNodeExecuted ?? 'trigger'}\": ${$input.first().json.execution?.error?.message ?? 'unknown error'}`.slice(0, 150),\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        0
+      ],
+      "id": "config",
+      "name": "Config"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Config').first().json.macrodroidBaseUrl }}/{{ $('Config').first().json.macrodroidDeviceId }}/n8n_sms",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "phone",
+              "value": "=+{{ $json.adminPhone }}"
+            },
+            {
+              "name": "msg",
+              "value": "={{ $json.alert }}"
+            },
+            {
+              "name": "key",
+              "value": "={{ $('Config').first().json.secretKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "text-admin",
+      "name": "Text Admin",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "On Failure": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Text Admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {}
+}

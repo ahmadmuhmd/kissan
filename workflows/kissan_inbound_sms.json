@@ -1,0 +1,284 @@
+{
+  "name": "Kissan - Farmer Replies",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "kissan-inbound",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -660,
+        0
+      ],
+      "id": "incoming-sms",
+      "name": "Incoming SMS",
+      "webhookId": "kissan-inbound"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ====== EDIT THIS NODE ONLY ======\nreturn [{ json: {\n\n  sheetId: 'PASTE_YOUR_GOOGLE_SHEET_ID',          // the long code in the sheet URL\n  macrodroidDeviceId: 'PASTE_YOUR_DEVICE_ID',     // from the MacroDroid Webhook trigger\n  macrodroidBaseUrl: 'https://trigger.macrodroid.com',\n  secretKey: 'CHANGE_ME_TO_A_LONG_RANDOM_WORD',   // same word in the MacroDroid macro\n\n  query: $input.first().json.query ?? {},\n} }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -440,
+        0
+      ],
+      "id": "config",
+      "name": "Config"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contacts"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -220,
+        0
+      ],
+      "id": "read-contacts",
+      "name": "Read Contacts",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Log"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        0,
+        0
+      ],
+      "id": "read-log",
+      "name": "Read Log",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "function normalizePhone(raw) {\n  let p = String(raw ?? '').replace(/[^0-9]/g, '');\n  if (p.startsWith('00')) p = p.slice(2);\n  if (p.startsWith('03') && p.length === 11) p = '92' + p.slice(1);\n  if (p.startsWith('3') && p.length === 10) p = '92' + p;\n  return /^[1-9][0-9]{9,14}$/.test(p) ? p : null;\n}\n\nconst cfg = $('Config').first().json;\nconst q = cfg.query;\nif (q.key !== cfg.secretKey) return [];            // wrong or missing key\nconst phone = normalizePhone(q.from);\nif (!phone) return [];\nconst rows = $('Read Contacts').all().map(i => i.json).filter(r => normalizePhone(r.Phone) === phone);\nif (!rows.length) return [];                       // ignore numbers not in the sheet\nconst text = String(q.text ?? '').trim().toLowerCase();\nconst is = (...words) => words.includes(text);\nconst roman = String(rows[0].Language ?? '').toLowerCase() === 'roman-ur';\nconst en = String(rows[0].Language ?? '').toLowerCase() === 'en';\nconst say = (ur, ru, e) => en ? e : roman ? ru : ur;\n\nlet active = null, reply = '';\nif (is('stop', 'band', 'بند')) {\n  active = 'no';\n  reply = say('آپ کے موسم کے پیغامات بند کر دیے گئے ہیں۔ دوبارہ شروع کرنے کے لیے START لکھیں۔',\n    'Aap ke mausam ke paighamat band kar diye gaye. Dobara ke liye START likhein.',\n    'Weather messages stopped. Text START to get them again.');\n} else if (is('start', 'shuru', 'شروع')) {\n  active = 'yes';\n  reply = say('موسم کے پیغامات دوبارہ شروع ہو گئے ہیں۔', 'Mausam ke paighamat dobara shuru ho gaye.', 'Weather messages started again.');\n} else if (is('mausam', 'weather', 'موسم')) {\n  const last = $('Read Log').all().map(i => i.json)\n    .filter(r => normalizePhone(r.Phone) === phone && r.Status === 'QUEUED').pop();\n  // at most one repeat per number per hour, so nobody can run up your SMS bill\n  const store = $getWorkflowStaticData('global');\n  if (Date.now() - (store[phone] ?? 0) < 3600000) return [];\n  store[phone] = Date.now();\n  reply = last ? last.Message : say('ابھی کوئی پیغام موجود نہیں۔', 'Abhi koi paigham mojood nahi.', 'No forecast yet.');\n} else {\n  return [];\n}\nreturn [{ json: { phone, reply, active, rows: rows.map(r => r.row_number) } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "handle-command",
+      "name": "Handle Command"
+    },
+    {
+      "parameters": {
+        "jsCode": "const c = $input.first().json;\nif (!c.active) return [];\nreturn c.rows.map(n => ({ json: { row_number: n, Active: c.active } }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        -120
+      ],
+      "id": "rows-to-update",
+      "name": "Rows to Update"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contacts"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        660,
+        -120
+      ],
+      "id": "update-contact",
+      "name": "Update Contact",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Config').first().json.macrodroidBaseUrl }}/{{ $('Config').first().json.macrodroidDeviceId }}/n8n_sms",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "phone",
+              "value": "=+{{ $json.phone }}"
+            },
+            {
+              "name": "msg",
+              "value": "={{ $json.reply }}"
+            },
+            {
+              "name": "key",
+              "value": "={{ $('Config').first().json.secretKey }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        120
+      ],
+      "id": "reply-via-phone",
+      "name": "Reply via Phone",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Incoming SMS": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Contacts": {
+      "main": [
+        [
+          {
+            "node": "Read Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Log": {
+      "main": [
+        [
+          {
+            "node": "Handle Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Command": {
+      "main": [
+        [
+          {
+            "node": "Rows to Update",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Reply via Phone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rows to Update": {
+      "main": [
+        [
+          {
+            "node": "Update Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {}
+}
